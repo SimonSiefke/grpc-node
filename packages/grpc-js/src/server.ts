@@ -646,6 +646,9 @@ export class Server {
             ' with error ' +
             err.message
         );
+        /* The credentials keep a reference to this server until it emits the
+         * close event. */
+        http2Server.close();
         resolve({
           port: 'port' in address ? address.port : 1,
           error: err.message,
