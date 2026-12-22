@@ -81,8 +81,15 @@ export class ResolvingCall implements Call {
     this.host = options.host;
     if (options.parentCall) {
       if (options.flags & Propagate.CANCELLATION) {
-        options.parentCall.on('cancelled', () => {
+        const parentCall = options.parentCall;
+        const onParentCancelled = () => {
           this.cancelWithStatus(Status.CANCELLED, 'Cancelled by parent call');
+        };
+        parentCall.on('cancelled', onParentCancelled);
+        /* The parent call can outlive this call, for example when it is a long
+         * running stream. */
+        this.addStatusWatcher(() => {
+          parentCall.removeListener('cancelled', onParentCancelled);
         });
       }
       if (options.flags & Propagate.DEADLINE) {

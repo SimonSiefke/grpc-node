@@ -198,6 +198,39 @@ describe('Call propagation', () => {
         done();
       });
     });
+    it('Should not keep a listener on the parent after the call ended', done => {
+      done = multiDone(done, 2);
+      proxyServer.addService(Client.service, {
+        unary: (
+          parent: grpc.ServerUnaryCall<any, any>,
+          callback: grpc.sendUnaryData<any>
+        ) => {
+          const listenerCount = parent.listenerCount('cancelled');
+          const call = client.unary(
+            parent.request,
+            { parent: parent },
+            (error: grpc.ServiceError) => {
+              assert.strictEqual(error?.code, grpc.status.CANCELLED);
+              assert.strictEqual(
+                parent.listenerCount('cancelled'),
+                listenerCount
+              );
+              callback(null, {});
+              done();
+            }
+          );
+          assert.strictEqual(
+            parent.listenerCount('cancelled'),
+            listenerCount + 1
+          );
+          call.cancel();
+        },
+      });
+      proxyClient.unary({}, (error: grpc.ServiceError) => {
+        assert.ifError(error);
+        done();
+      });
+    });
   });
   describe('Deadlines', () => {
     it('should work with unary requests', done => {
