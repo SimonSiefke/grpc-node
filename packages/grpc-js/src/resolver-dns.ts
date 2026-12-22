@@ -72,6 +72,7 @@ class DnsResolver implements Resolver {
   private isNextResolutionTimerRunning = false;
   private isServiceConfigEnabled = true;
   private returnedIpResult = false;
+  private pendingResultImmediate: NodeJS.Immediate | null = null;
   private alternativeResolver = new dns.Resolver();
 
   constructor(
@@ -147,7 +148,7 @@ class DnsResolver implements Resolver {
     if (this.ipResult !== null) {
       if (!this.returnedIpResult) {
         trace('Returning IP address for target ' + uriToString(this.target));
-        setImmediate(() => {
+        this.pendingResultImmediate = setImmediate(() => {
           this.listener(
             statusOrFromValue(this.ipResult!),
             {},
@@ -164,7 +165,7 @@ class DnsResolver implements Resolver {
     }
     if (this.dnsHostname === null) {
       trace('Failed to parse DNS address ' + uriToString(this.target));
-      setImmediate(() => {
+      this.pendingResultImmediate = setImmediate(() => {
         this.listener(
           statusOrFromError({
             code: Status.UNAVAILABLE,
@@ -422,6 +423,10 @@ class DnsResolver implements Resolver {
     this.latestLookupResult = null;
     this.latestServiceConfigResult = null;
     this.returnedIpResult = false;
+    if (this.pendingResultImmediate) {
+      clearImmediate(this.pendingResultImmediate);
+      this.pendingResultImmediate = null;
+    }
   }
 
   /**

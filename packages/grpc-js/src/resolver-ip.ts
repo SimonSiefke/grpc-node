@@ -91,6 +91,10 @@ class IpResolver implements Resolver {
     if (!this.hasReturnedResult) {
       this.hasReturnedResult = true;
       process.nextTick(() => {
+        // The resolver was destroyed in the meantime
+        if (!this.hasReturnedResult) {
+          return;
+        }
         if (this.error) {
           this.listener(
             statusOrFromError(this.error),
