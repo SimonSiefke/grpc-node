@@ -353,6 +353,40 @@ describe('Http2SubchannelCall trailers handling', () => {
   });
 });
 
+describe('Client closed before its address was resolved', () => {
+  for (const target of [
+    '127.0.0.1:50051',
+    'ipv4:127.0.0.1:50051',
+    'unix:/tmp/grpc-js-missing-socket',
+    'dns:127.0.0.1:not-a-port',
+  ]) {
+    it(`should stay closed with the target ${target}`, done => {
+      const closedClient = new Client(target, clientInsecureCreds);
+      const channel = closedClient.getChannel();
+      channel.getConnectivityState(true);
+      closedClient.close();
+      /* A second client for the same target gets its result later, so by the
+       * time it leaves the IDLE state the first one would have seen its own. */
+      const otherClient = new Client(target, clientInsecureCreds);
+      const otherChannel = otherClient.getChannel();
+      otherChannel.getConnectivityState(true);
+      otherChannel.watchConnectivityState(
+        ConnectivityState.IDLE,
+        Infinity,
+        error => {
+          assert.ifError(error);
+          otherClient.close();
+          assert.strictEqual(
+            channel.getConnectivityState(false),
+            ConnectivityState.SHUTDOWN
+          );
+          done();
+        }
+      );
+    });
+  }
+});
+
 describe('Client without a server', () => {
   let client: Client;
   before(() => {

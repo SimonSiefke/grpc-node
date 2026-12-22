@@ -39,13 +39,13 @@ class UdsResolver implements Resolver {
   updateResolution(): void {
     if (!this.hasReturnedResult) {
       this.hasReturnedResult = true;
-      process.nextTick(
-        this.listener,
-        statusOrFromValue(this.endpoints),
-        {},
-        null,
-        ''
-      );
+      process.nextTick(() => {
+        // The resolver was destroyed in the meantime
+        if (!this.hasReturnedResult) {
+          return;
+        }
+        this.listener(statusOrFromValue(this.endpoints), {}, null, '');
+      });
     }
   }
 
