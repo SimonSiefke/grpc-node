@@ -279,6 +279,14 @@ export class ResolvingCall implements Call {
     this.filterStack = this.filterStackFactory.createFilter();
     this.filterStack.sendMetadata(Promise.resolve(this.metadata)).then(
       filteredMetadata => {
+        /* The call can end while the filters process the metadata, for example
+         * when it is cancelled right after it was started. A child created now
+         * would never be cancelled. */
+        if (this.ended) {
+          this.pendingMessage?.context.callback?.();
+          this.pendingMessage = null;
+          return;
+        }
         this.child = this.channel.createRetryingCall(
           config,
           this.method,
@@ -377,6 +385,8 @@ export class ResolvingCall implements Call {
     }
     if (this.child) {
       this.sendMessageOnChild(context, message);
+    } else if (this.ended) {
+      context.callback?.();
     } else {
       this.pendingMessage = { context, message };
     }

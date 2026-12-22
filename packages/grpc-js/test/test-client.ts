@@ -353,6 +353,113 @@ describe('Http2SubchannelCall trailers handling', () => {
   });
 });
 
+describe('Client call cancelled right after it was started', () => {
+  const serviceDefinition: grpc.ServiceDefinition = {
+    unary: {
+      path: '/test/unary',
+      requestStream: false,
+      responseStream: false,
+      requestSerialize: x => x,
+      requestDeserialize: x => x,
+      responseSerialize: x => x,
+      responseDeserialize: x => x,
+    },
+    clientStream: {
+      path: '/test/clientStream',
+      requestStream: true,
+      responseStream: false,
+      requestSerialize: x => x,
+      requestDeserialize: x => x,
+      responseSerialize: x => x,
+      responseDeserialize: x => x,
+    },
+  };
+  let server: grpc.Server;
+  let client: Client;
+  let receivedCalls: string[];
+
+  beforeEach(done => {
+    receivedCalls = [];
+    server = new grpc.Server();
+    server.addService(serviceDefinition, {
+      unary: (
+        call: grpc.ServerUnaryCall<Buffer, Buffer>,
+        callback: grpc.sendUnaryData<Buffer>
+      ) => {
+        receivedCalls.push(call.request.toString());
+        callback(null, call.request);
+      },
+      clientStream: () => {
+        receivedCalls.push('clientStream');
+      },
+    });
+    server.bindAsync('localhost:0', serverInsecureCreds, (error, port) => {
+      if (error) {
+        done(error);
+        return;
+      }
+      client = new Client(`localhost:${port}`, clientInsecureCreds);
+      client.waitForReady(Infinity, done);
+    });
+  });
+
+  afterEach(() => {
+    client.close();
+    server.forceShutdown();
+  });
+
+  /* The calls share one connection, so when the server has handled this call it
+   * has also seen every call that was sent before. */
+  function sendLastCall(callback: () => void) {
+    client.makeUnaryRequest(
+      '/test/unary',
+      (x: Buffer) => x,
+      x => x,
+      Buffer.from('last'),
+      error => {
+        assert.ifError(error);
+        callback();
+      }
+    );
+  }
+
+  it('should not send a unary call', done => {
+    const call = client.makeUnaryRequest(
+      '/test/unary',
+      (x: Buffer) => x,
+      x => x,
+      Buffer.from('cancelled'),
+      error => {
+        assert.strictEqual(error?.code, grpc.status.CANCELLED);
+        sendLastCall(() => {
+          assert.deepStrictEqual(receivedCalls, ['last']);
+          done();
+        });
+      }
+    );
+    call.cancel();
+  });
+
+  it('should not send a client streaming call and still complete its writes', done => {
+    const call = client.makeClientStreamRequest(
+      '/test/clientStream',
+      (x: Buffer) => x,
+      x => x,
+      error => {
+        assert.strictEqual(error?.code, grpc.status.CANCELLED);
+      }
+    );
+    call.write(Buffer.from('first'));
+    call.cancel();
+    call.write(Buffer.from('second'), () => {
+      sendLastCall(() => {
+        assert.deepStrictEqual(receivedCalls, ['last']);
+        done();
+      });
+    });
+  });
+});
+
 describe('Client without a server', () => {
   let client: Client;
   before(() => {
