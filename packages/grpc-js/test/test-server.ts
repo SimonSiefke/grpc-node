@@ -122,6 +122,38 @@ describe('Server', () => {
       });
     });
 
+    it('does not keep a server that failed to bind on its credentials', done => {
+      class CountingServerCredentials extends ServerCredentials {
+        constructor() {
+          super({});
+        }
+        get watcherCount() {
+          return this.getWatcherCount();
+        }
+        _equals(other: ServerCredentials): boolean {
+          return this === other;
+        }
+      }
+      const creds = new CountingServerCredentials();
+      const server = new Server();
+      const secondServer = new Server();
+      server.bindAsync(
+        '127.0.0.1:0',
+        ServerCredentials.createInsecure(),
+        (err, port) => {
+          assert.ifError(err);
+          secondServer.bindAsync(`127.0.0.1:${port}`, creds, err => {
+            assert(err);
+            setImmediate(() => {
+              server.forceShutdown();
+              assert.strictEqual(creds.watcherCount, 0);
+              done();
+            });
+          });
+        }
+      );
+    });
+
     it('throws on invalid inputs', () => {
       const server = new Server();
 
